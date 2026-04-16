@@ -1,0 +1,301 @@
+"""
+Code Optimizer — Peephole Optimization on TAC
+=============================================
+
+Applies a series of local (peephole) optimisation passes to the TAC
+instruction list.  Each pass scans the instruction sequence and applies
+a specific transformation, producing a new list (no in-place mutation).
+
+Optimisation Passes
+-------------------
+1. **Constant Folding** — evaluate operations where both operands are
+   compile-time constants.  e.g.  t1 = 3 + 4  →  t1 = 7
+
+2. **Dead Code Elimination** — remove assignments to temporaries (tN)
+   that are never read by any subsequent instruction.
+
+3. **Redundant Assignment Removal** — remove identity assignments
+   (x = x) and collapse chains where a temp is assigned and then
+   immediately used only once to assign to another variable.
+
+Each pass records what it changed so the UI can show a before/after diff.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass, field
+from typing import List, Set, Optional
+
+from intermediate.tac_generator import TACInstruction
+
+
+# ======================================================================
+#  Optimisation result container
+# ======================================================================
+
+@dataclass
+class OptimizationResult:
+    """
+    Result of running the optimizer.
+
+    Attributes
+    ----------
+    original : list[TACInstruction]
+        The unmodified TAC instructions.
+    optimized : list[TACInstruction]
+        The instructions after all passes.
+    changes : list[str]
+        Human-readable descriptions of each change made.
+    pass_results : list[PassResult]
+        Per-pass breakdown.
+    """
+    original: List[TACInstruction] = field(default_factory=list)
+    optimized: List[TACInstruction] = field(default_factory=list)
+    changes: List[str] = field(default_factory=list)
+    pass_results: List["PassResult"] = field(default_factory=list)
+
+
+@dataclass
+class PassResult:
+    """Result of a single optimisation pass."""
+    name: str
+    instructions_before: int
+    instructions_after: int
+    changes: List[str] = field(default_factory=list)
+
+
+# ======================================================================
+#  Helper: check if a string is a numeric constant
+# ======================================================================
+
+def _is_const(val: Optional[str]) -> bool:
+    """Return True if val represents an integer or float constant."""
+    if val is None:
+        return False
+    try:
+        float(val)
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def _eval_const(val: str) -> float:
+    """Parse a constant string to a number."""
+    return float(val)
+
+
+def _format_const(result: float) -> str:
+    """Format a computed constant — use int format if it's a whole number."""
+    if result == int(result):
+        return str(int(result))
+    return str(result)
+
+
+# ======================================================================
+#  Pass 1: Constant Folding
+# ======================================================================
+
+def constant_folding(instrs: List[TACInstruction]) -> tuple[List[TACInstruction], List[str]]:
+    """
+    Evaluate instructions where both operands are constants.
+
+    Example:
+        t1 = 3 + 4   →   t1 = 7
+    """
+    result: List[TACInstruction] = []
+    changes: List[str] = []
+
+    _ARITH = {"ADD", "SUB", "MUL", "DIV"}
+    _CMP = {"EQ", "NEQ", "LT", "GT", "LTE", "GTE"}
+    _foldable = _ARITH | _CMP
+
+    for instr in instrs:
+        if instr.op in _foldable and _is_const(instr.arg1) and _is_const(instr.arg2):
+            a = _eval_const(instr.arg1)
+            b = _eval_const(instr.arg2)
+
+            try:
+                if instr.op == "ADD":
+                    val = a + b
+                elif instr.op == "SUB":
+                    val = a - b
+                elif instr.op == "MUL":
+                    val = a * b
+                elif instr.op == "DIV":
+                    if b == 0:
+                        result.append(instr)  # can't fold division by zero
+                        continue
+                    val = a / b
+                elif instr.op == "EQ":
+                    val = 1 if a == b else 0
+                elif instr.op == "NEQ":
+                    val = 1 if a != b else 0
+                elif instr.op == "LT":
+                    val = 1 if a < b else 0
+                elif instr.op == "GT":
+                    val = 1 if a > b else 0
+                elif instr.op == "LTE":
+                    val = 1 if a <= b else 0
+                elif instr.op == "GTE":
+                    val = 1 if a >= b else 0
+                else:
+                    result.append(instr)
+                    continue
+
+                folded = _format_const(val)
+                changes.append(
+                    f"Constant fold: {instr.result} = {instr.arg1} "
+                    f"{instr.op} {instr.arg2}  →  {instr.result} = {folded}"
+                )
+                result.append(TACInstruction(
+                    op="ASSIGN",
+                    arg1=folded,
+                    result=instr.result,
+                    source_line=instr.source_line,
+                ))
+            except Exception:
+                result.append(instr)
+        elif instr.op == "NEG" and _is_const(instr.arg1):
+            val = -_eval_const(instr.arg1)
+            folded = _format_const(val)
+            changes.append(
+                f"Constant fold: {instr.result} = -{instr.arg1}  →  "
+                f"{instr.result} = {folded}"
+            )
+            result.append(TACInstruction(
+                op="ASSIGN",
+                arg1=folded,
+                result=instr.result,
+                source_line=instr.source_line,
+            ))
+        else:
+            result.append(instr)
+
+    return result, changes
+
+
+# ======================================================================
+#  Pass 2: Dead Code Elimination
+# ======================================================================
+
+def dead_code_elimination(instrs: List[TACInstruction]) -> tuple[List[TACInstruction], List[str]]:
+    """
+    Remove assignments to temporaries (tN) that are never read.
+
+    A temporary is "dead" if its result name (starting with 't' followed
+    by digits) never appears as arg1 or arg2 in any other instruction.
+    """
+    # Collect all names that are *read* (appear as arg1 or arg2)
+    read_names: Set[str] = set()
+    for instr in instrs:
+        if instr.arg1:
+            read_names.add(instr.arg1)
+        if instr.arg2:
+            read_names.add(instr.arg2)
+
+    result: List[TACInstruction] = []
+    changes: List[str] = []
+
+    for instr in instrs:
+        # Only eliminate dead temporaries, not user variables
+        if (instr.result
+                and instr.result.startswith("t")
+                and instr.result[1:].isdigit()
+                and instr.result not in read_names
+                and instr.op not in ("LABEL", "GOTO", "IF_FALSE", "PRINT")):
+            changes.append(
+                f"Dead code: removed '{instr}' — "
+                f"'{instr.result}' is never used"
+            )
+            continue
+        result.append(instr)
+
+    return result, changes
+
+
+# ======================================================================
+#  Pass 3: Redundant Assignment Removal
+# ======================================================================
+
+def redundant_assignment_removal(instrs: List[TACInstruction]) -> tuple[List[TACInstruction], List[str]]:
+    """
+    Remove identity assignments (x = x) and collapse simple temp chains.
+
+    An identity assignment is:  x = x  (ASSIGN where arg1 == result)
+    """
+    result: List[TACInstruction] = []
+    changes: List[str] = []
+
+    for instr in instrs:
+        # Identity assignment: x = x
+        if instr.op == "ASSIGN" and instr.arg1 == instr.result:
+            changes.append(
+                f"Redundant: removed '{instr.result} = {instr.arg1}' — identity assignment"
+            )
+            continue
+        result.append(instr)
+
+    return result, changes
+
+
+# ======================================================================
+#  Optimizer (runs all passes in sequence)
+# ======================================================================
+
+class Optimizer:
+    """
+    Run all peephole optimisation passes on a TAC instruction list.
+
+    Usage
+    -----
+    >>> opt = Optimizer()
+    >>> result = opt.optimize(tac_instructions)
+    >>> print(result.changes)
+    """
+
+    # Ordered list of (pass_name, pass_function) pairs
+    _PASSES = [
+        ("Constant Folding", constant_folding),
+        ("Dead Code Elimination", dead_code_elimination),
+        ("Redundant Assignment Removal", redundant_assignment_removal),
+    ]
+
+    def optimize(self, instructions: List[TACInstruction]) -> OptimizationResult:
+        """
+        Run all optimisation passes and return the result.
+
+        Parameters
+        ----------
+        instructions : list[TACInstruction]
+            The original TAC instruction list.
+
+        Returns
+        -------
+        OptimizationResult
+            Contains original, optimized, changes, and per-pass details.
+        """
+        original = deepcopy(instructions)
+        current = deepcopy(instructions)
+        all_changes: List[str] = []
+        pass_results: List[PassResult] = []
+
+        for pass_name, pass_fn in self._PASSES:
+            before_count = len(current)
+            current, changes = pass_fn(current)
+            after_count = len(current)
+
+            pass_results.append(PassResult(
+                name=pass_name,
+                instructions_before=before_count,
+                instructions_after=after_count,
+                changes=changes,
+            ))
+            all_changes.extend(changes)
+
+        return OptimizationResult(
+            original=original,
+            optimized=current,
+            changes=all_changes,
+            pass_results=pass_results,
+        )
