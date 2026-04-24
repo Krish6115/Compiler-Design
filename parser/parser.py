@@ -715,10 +715,18 @@ def ast_to_dot(node: ASTNode, graph_name: str = "AST") -> str:
             _visit(n.value, nid)
         elif isinstance(n, IfStatement):
             _visit(n.condition, nid)
-            for s in n.then_body:
-                _visit(s, nid)
-            for s in n.else_body:
-                _visit(s, nid)
+            if n.then_body:
+                then_id = _uid()
+                lines.append(f'  {then_id} [label="Then", style=filled, fillcolor="#f778ba", fontcolor="white", fontname="Inter", fontsize=11, shape=box, penwidth=0];')
+                lines.append(f'  {nid} -> {then_id} [color="#484f58"];')
+                for s in n.then_body:
+                    _visit(s, then_id)
+            if n.else_body:
+                else_id = _uid()
+                lines.append(f'  {else_id} [label="Else", style=filled, fillcolor="#f778ba", fontcolor="white", fontname="Inter", fontsize=11, shape=box, penwidth=0];')
+                lines.append(f'  {nid} -> {else_id} [color="#484f58"];')
+                for s in n.else_body:
+                    _visit(s, else_id)
         elif isinstance(n, WhileStatement):
             _visit(n.condition, nid)
             for s in n.body:

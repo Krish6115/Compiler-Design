@@ -320,10 +320,18 @@ class ASTAnnotator:
                 _visit_dot(n.value, nid)
             elif isinstance(n, IfStatement):
                 _visit_dot(n.condition, nid)
-                for s in n.then_body:
-                    _visit_dot(s, nid)
-                for s in n.else_body:
-                    _visit_dot(s, nid)
+                if n.then_body:
+                    then_id = _uid()
+                    lines.append(f'  {then_id} [label="Then", style=filled, fillcolor="#f778ba", fontcolor="white", fontname="Inter", fontsize=10, shape=box, penwidth=0];')
+                    lines.append(f'  {nid} -> {then_id} [color="#484f58"];')
+                    for s in n.then_body:
+                        _visit_dot(s, then_id)
+                if n.else_body:
+                    else_id = _uid()
+                    lines.append(f'  {else_id} [label="Else", style=filled, fillcolor="#f778ba", fontcolor="white", fontname="Inter", fontsize=10, shape=box, penwidth=0];')
+                    lines.append(f'  {nid} -> {else_id} [color="#484f58"];')
+                    for s in n.else_body:
+                        _visit_dot(s, else_id)
             elif isinstance(n, WhileStatement):
                 _visit_dot(n.condition, nid)
                 for s in n.body:
