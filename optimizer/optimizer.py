@@ -198,10 +198,8 @@ def dead_code_elimination(instrs: List[TACInstruction]) -> tuple[List[TACInstruc
     changes: List[str] = []
 
     for instr in instrs:
-        # Only eliminate dead temporaries, not user variables
+        # Eliminate assignments to any variable (temp or user) that is never read
         if (instr.result
-                and instr.result.startswith("t")
-                and instr.result[1:].isdigit()
                 and instr.result not in read_names
                 and instr.op not in ("LABEL", "GOTO", "IF_FALSE", "PRINT")):
             changes.append(
@@ -240,12 +238,203 @@ def redundant_assignment_removal(instrs: List[TACInstruction]) -> tuple[List[TAC
 
 
 # ======================================================================
+#  Pass 4: Algebraic Simplification
+# ======================================================================
+
+def algebraic_simplification(instrs: List[TACInstruction]) -> tuple[List[TACInstruction], List[str]]:
+    """
+    Simplify arithmetic expressions with identity values (0 and 1).
+    """
+    result: List[TACInstruction] = []
+    changes: List[str] = []
+
+    for instr in instrs:
+        if instr.op in ("ADD", "SUB", "MUL", "DIV"):
+            a1 = instr.arg1
+            a2 = instr.arg2
+            if instr.op == "ADD":
+                if _is_const(a1) and _eval_const(a1) == 0:
+                    changes.append(f"Algebraic simplification: 0 + {a2}  →  {a2}")
+                    result.append(TACInstruction("ASSIGN", arg1=a2, result=instr.result, source_line=instr.source_line))
+                    continue
+                elif _is_const(a2) and _eval_const(a2) == 0:
+                    changes.append(f"Algebraic simplification: {a1} + 0  →  {a1}")
+                    result.append(TACInstruction("ASSIGN", arg1=a1, result=instr.result, source_line=instr.source_line))
+                    continue
+            elif instr.op == "SUB":
+                if _is_const(a2) and _eval_const(a2) == 0:
+                    changes.append(f"Algebraic simplification: {a1} - 0  →  {a1}")
+                    result.append(TACInstruction("ASSIGN", arg1=a1, result=instr.result, source_line=instr.source_line))
+                    continue
+            elif instr.op == "MUL":
+                if _is_const(a1):
+                    val = _eval_const(a1)
+                    if val == 1:
+                        changes.append(f"Algebraic simplification: 1 * {a2}  →  {a2}")
+                        result.append(TACInstruction("ASSIGN", arg1=a2, result=instr.result, source_line=instr.source_line))
+                        continue
+                    elif val == 0:
+                        changes.append(f"Algebraic simplification: 0 * {a2}  →  0")
+                        result.append(TACInstruction("ASSIGN", arg1="0", result=instr.result, source_line=instr.source_line))
+                        continue
+                if _is_const(a2):
+                    val = _eval_const(a2)
+                    if val == 1:
+                        changes.append(f"Algebraic simplification: {a1} * 1  →  {a1}")
+                        result.append(TACInstruction("ASSIGN", arg1=a1, result=instr.result, source_line=instr.source_line))
+                        continue
+                    elif val == 0:
+                        changes.append(f"Algebraic simplification: {a1} * 0  →  0")
+                        result.append(TACInstruction("ASSIGN", arg1="0", result=instr.result, source_line=instr.source_line))
+                        continue
+            elif instr.op == "DIV":
+                if _is_const(a2) and _eval_const(a2) == 1:
+                    changes.append(f"Algebraic simplification: {a1} / 1  →  {a1}")
+                    result.append(TACInstruction("ASSIGN", arg1=a1, result=instr.result, source_line=instr.source_line))
+                    continue
+        
+        result.append(instr)
+    return result, changes
+
+
+# ======================================================================
+#  Pass 5: Constant Propagation
+# ======================================================================
+
+def constant_propagation(instrs: List[TACInstruction]) -> tuple[List[TACInstruction], List[str]]:
+    """
+    Forward propagate constant assignments to subsequent uses within a basic block.
+    """
+    constants: dict[str, str] = {}
+    result: List[TACInstruction] = []
+    changes: List[str] = []
+
+    for instr in instrs:
+        if instr.op in ("LABEL", "GOTO", "IF_FALSE"):
+            constants.clear()
+            result.append(instr)
+            continue
+            
+        new_instr = deepcopy(instr)
+        if new_instr.arg1 in constants:
+            old = new_instr.arg1
+            new_instr.arg1 = constants[old]
+            changes.append(f"Constant propagated: {old}  →  {constants[old]}")
+        if new_instr.arg2 in constants:
+            old = new_instr.arg2
+            new_instr.arg2 = constants[old]
+            changes.append(f"Constant propagated: {old}  →  {constants[old]}")
+            
+        if new_instr.op == "ASSIGN" and _is_const(new_instr.arg1):
+            constants[new_instr.result] = new_instr.arg1
+        elif new_instr.result:
+            if new_instr.result in constants:
+                del constants[new_instr.result]
+                
+        result.append(new_instr)
+        
+    return result, changes
+
+
+# ======================================================================
+#  Pass 6: Copy Propagation
+# ======================================================================
+
+def copy_propagation(instrs: List[TACInstruction]) -> tuple[List[TACInstruction], List[str]]:
+    """
+    Forward propagate variable-to-variable assignments within a basic block.
+    """
+    copies: dict[str, str] = {}
+    result: List[TACInstruction] = []
+    changes: List[str] = []
+
+    for instr in instrs:
+        if instr.op in ("LABEL", "GOTO", "IF_FALSE"):
+            copies.clear()
+            result.append(instr)
+            continue
+            
+        new_instr = deepcopy(instr)
+        if new_instr.arg1 in copies:
+            old = new_instr.arg1
+            new_instr.arg1 = copies[old]
+            changes.append(f"Copy propagated: {old}  →  {copies[old]}")
+        if new_instr.arg2 in copies:
+            old = new_instr.arg2
+            new_instr.arg2 = copies[old]
+            changes.append(f"Copy propagated: {old}  →  {copies[old]}")
+            
+        if new_instr.op == "ASSIGN" and new_instr.arg1 and not _is_const(new_instr.arg1):
+            copies[new_instr.result] = new_instr.arg1
+        elif new_instr.result:
+            if new_instr.result in copies:
+                del copies[new_instr.result]
+            keys_to_delete = [k for k, v in copies.items() if v == new_instr.result]
+            for k in keys_to_delete:
+                del copies[k]
+                
+        result.append(new_instr)
+        
+    return result, changes
+
+
+# ======================================================================
+#  Pass 7: Control Flow Simplification
+# ======================================================================
+
+def control_flow_simplification(instrs: List[TACInstruction]) -> tuple[List[TACInstruction], List[str]]:
+    """
+    Simplify conditional branches with constant conditions and remove unreachable code.
+    """
+    result: List[TACInstruction] = []
+    changes: List[str] = []
+    
+    # 1. Simplify branches
+    for instr in instrs:
+        if instr.op == "IF_FALSE" and _is_const(instr.arg1):
+            val = _eval_const(instr.arg1)
+            if val == 0:
+                changes.append(f"Control flow simplified: if_false 0 goto {instr.result}  →  goto {instr.result}")
+                result.append(TACInstruction("GOTO", result=instr.result, source_line=instr.source_line))
+            else:
+                changes.append(f"Control flow simplified: if_false {instr.arg1} goto {instr.result}  →  removed")
+            continue
+        result.append(instr)
+        
+    # 2. Remove unreachable instructions (immediately following GOTO)
+    used_labels = set()
+    for instr in result:
+        if instr.op in ("GOTO", "IF_FALSE"):
+            used_labels.add(instr.result)
+            
+    final_result: List[TACInstruction] = []
+    reachable = True
+    for instr in result:
+        if instr.op == "LABEL":
+            if not reachable and instr.label in used_labels:
+                reachable = True
+            elif not reachable:
+                pass
+        
+        if reachable:
+            final_result.append(instr)
+        else:
+            changes.append(f"Control flow simplified: unreachable instruction '{instr}' removed")
+            
+        if instr.op == "GOTO":
+            reachable = False
+            
+    return final_result, changes
+
+
+# ======================================================================
 #  Optimizer (runs all passes in sequence)
 # ======================================================================
 
 class Optimizer:
     """
-    Run all peephole optimisation passes on a TAC instruction list.
+    Run all peephole and data-flow optimisation passes on a TAC instruction list
+    in a loop until a fixed point is reached (no further changes).
 
     Usage
     -----
@@ -256,9 +445,13 @@ class Optimizer:
 
     # Ordered list of (pass_name, pass_function) pairs
     _PASSES = [
+        ("Constant Propagation", constant_propagation),
         ("Constant Folding", constant_folding),
-        ("Dead Code Elimination", dead_code_elimination),
+        ("Algebraic Simplification", algebraic_simplification),
+        ("Copy Propagation", copy_propagation),
+        ("Control Flow Simplification", control_flow_simplification),
         ("Redundant Assignment Removal", redundant_assignment_removal),
+        ("Dead Code Elimination", dead_code_elimination),
     ]
 
     def optimize(self, instructions: List[TACInstruction]) -> OptimizationResult:
@@ -280,18 +473,26 @@ class Optimizer:
         all_changes: List[str] = []
         pass_results: List[PassResult] = []
 
-        for pass_name, pass_fn in self._PASSES:
-            before_count = len(current)
-            current, changes = pass_fn(current)
-            after_count = len(current)
+        max_iterations = 10
+        for iteration in range(max_iterations):
+            iteration_changes = 0
+            for pass_name, pass_fn in self._PASSES:
+                before_count = len(current)
+                current, changes = pass_fn(current)
+                after_count = len(current)
 
-            pass_results.append(PassResult(
-                name=pass_name,
-                instructions_before=before_count,
-                instructions_after=after_count,
-                changes=changes,
-            ))
-            all_changes.extend(changes)
+                if changes:
+                    pass_results.append(PassResult(
+                        name=f"{pass_name} (Iter {iteration+1})",
+                        instructions_before=before_count,
+                        instructions_after=after_count,
+                        changes=changes,
+                    ))
+                    all_changes.extend(changes)
+                    iteration_changes += len(changes)
+            
+            if iteration_changes == 0:
+                break
 
         return OptimizationResult(
             original=original,

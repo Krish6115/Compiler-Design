@@ -13,7 +13,6 @@ Run with:
 
 from __future__ import annotations
 
-import json
 import html as html_mod
 
 import pandas as pd
@@ -83,11 +82,24 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
     sample_names = ["— Custom Code —"] + [s["name"] for s in SAMPLES]
+
+    if "prev_sample" not in st.session_state:
+        st.session_state.prev_sample = "— Custom Code —"
+
     selected_sample = st.selectbox(
         "Select sample",
         sample_names,
         label_visibility="collapsed",
+        key="sample_selector"
     )
+
+    if selected_sample != st.session_state.prev_sample:
+        st.session_state.prev_sample = selected_sample
+        if selected_sample != "— Custom Code —":
+            sample = next(s for s in SAMPLES if s["name"] == selected_sample)
+            st.session_state.source_editor = sample["code"]
+        else:
+            st.session_state.source_editor = "int x = 10;\nint y = 20;\nint z = x + y;\nprint(z);\n"
 
     if selected_sample != "— Custom Code —":
         sample = next(s for s in SAMPLES if s["name"] == selected_sample)
@@ -355,10 +367,6 @@ with tabs[1]:
             except Exception:
                 st.code(st.session_state.dot_source, language="dot")
 
-        with st.expander("📋 AST Structure (JSON)", expanded=False):
-            st.code(json.dumps(ast.to_dict(), indent=2), language="json")
-
-
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  TAB 3: SEMANTIC
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -550,14 +558,17 @@ with tabs[3]:
             # Step-by-step slider
             if sim_result.snapshots:
                 total_steps = len(sim_result.snapshots)
-                step_idx = st.slider(
-                    "Step through execution",
-                    min_value=1,
-                    max_value=total_steps,
-                    value=total_steps,
-                    key="sim_step_slider",
-                    help="Drag to step through execution and see variable state at each point.",
-                )
+                if total_steps > 1:
+                    step_idx = st.slider(
+                        "Step through execution",
+                        min_value=1,
+                        max_value=total_steps,
+                        value=total_steps,
+                        key="sim_step_slider",
+                        help="Drag to step through execution and see variable state at each point.",
+                    )
+                else:
+                    step_idx = 1
 
                 snap = sim_result.snapshots[step_idx - 1]
 
