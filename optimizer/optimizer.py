@@ -386,43 +386,67 @@ def control_flow_simplification(instrs: List[TACInstruction]) -> tuple[List[TACI
     """
     Simplify conditional branches with constant conditions and remove unreachable code.
     """
-    result: List[TACInstruction] = []
     changes: List[str] = []
     
     # 1. Simplify branches
+    pass1: List[TACInstruction] = []
     for instr in instrs:
         if instr.op == "IF_FALSE" and _is_const(instr.arg1):
             val = _eval_const(instr.arg1)
             if val == 0:
                 changes.append(f"Control flow simplified: if_false 0 goto {instr.result}  →  goto {instr.result}")
-                result.append(TACInstruction("GOTO", result=instr.result, source_line=instr.source_line))
+                pass1.append(TACInstruction("GOTO", result=instr.result, source_line=instr.source_line))
             else:
                 changes.append(f"Control flow simplified: if_false {instr.arg1} goto {instr.result}  →  removed")
             continue
-        result.append(instr)
+        pass1.append(instr)
         
     # 2. Remove unreachable instructions (immediately following GOTO)
-    used_labels = set()
-    for instr in result:
-        if instr.op in ("GOTO", "IF_FALSE"):
-            used_labels.add(instr.result)
-            
-    final_result: List[TACInstruction] = []
+    used_labels = set(instr.result for instr in pass1 if instr.op in ("GOTO", "IF_FALSE"))
+    pass2: List[TACInstruction] = []
     reachable = True
-    for instr in result:
+    for instr in pass1:
         if instr.op == "LABEL":
             if not reachable and instr.label in used_labels:
                 reachable = True
-            elif not reachable:
-                pass
-        
+                
         if reachable:
-            final_result.append(instr)
+            pass2.append(instr)
         else:
             changes.append(f"Control flow simplified: unreachable instruction '{instr}' removed")
             
         if instr.op == "GOTO":
             reachable = False
+            
+    # 3. Remove redundant GOTOs and unused labels
+    used_labels = set(instr.result for instr in pass2 if instr.op in ("GOTO", "IF_FALSE"))
+    final_result: List[TACInstruction] = []
+    
+    for i, instr in enumerate(pass2):
+        if instr.op == "GOTO":
+            j = i + 1
+            redundant = False
+            while j < len(pass2):
+                if pass2[j].op == "LABEL":
+                    if pass2[j].label == instr.result:
+                        redundant = True
+                        break
+                    elif pass2[j].label in used_labels:
+                        break
+                else:
+                    break
+                j += 1
+                
+            if redundant:
+                changes.append(f"Control flow simplified: redundant goto {instr.result} removed")
+                continue
+                
+        if instr.op == "LABEL":
+            if instr.label not in used_labels:
+                changes.append(f"Control flow simplified: unused label {instr.label} removed")
+                continue
+                
+        final_result.append(instr)
             
     return final_result, changes
 

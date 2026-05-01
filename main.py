@@ -61,26 +61,16 @@ st.markdown(get_main_css(), unsafe_allow_html=True)
 with st.sidebar:
     st.markdown(
         """
-        <div style="text-align:center; padding: 12px 0 8px 0;">
-            <span style="font-size:32px;">🔬</span><br>
-            <span style="font-size:18px; font-weight:700; color:#e6edf3;">
-                Compiler Visualizer
-            </span><br>
-            <span style="font-size:12px; color:#8b949e;">
-                Interactive Phase Explorer
-            </span>
+        <div class="sidebar-brand">
+            <div class="brand-icon">🔬</div>
+            <div class="brand-title">Compiler Visualizer</div>
+            <div class="brand-sub">Interactive Phase Explorer</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    st.markdown("---")
-
-    st.markdown(
-        '<p style="font-size:13px; color:#8b949e; margin-bottom:4px;">'
-        '📂 SAMPLE PROGRAMS</p>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<p class="sidebar-label">📂 Sample Programs</p>', unsafe_allow_html=True)
     sample_names = ["— Custom Code —"] + [s["name"] for s in SAMPLES]
 
     if "prev_sample" not in st.session_state:
@@ -105,17 +95,13 @@ with st.sidebar:
         sample = next(s for s in SAMPLES if s["name"] == selected_sample)
         default_code = sample["code"]
         st.markdown(
-            f'<div class="tooltip-text">💡 {sample["description"]}</div>',
+            f'<div class="sample-desc">💡 {sample["description"]}</div>',
             unsafe_allow_html=True,
         )
     else:
         default_code = "int x = 10;\nint y = 20;\nint z = x + y;\nprint(z);\n"
 
-    st.markdown(
-        '<p style="font-size:13px; color:#8b949e; margin-bottom:4px; margin-top:16px;">'
-        '✏️ SOURCE CODE</p>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<p class="sidebar-label">✏️ Source Code</p>', unsafe_allow_html=True)
     source_code = st.text_area(
         "Source code editor",
         value=default_code,
@@ -124,7 +110,7 @@ with st.sidebar:
         key="source_editor",
     )
 
-    st.markdown("---")
+    st.markdown('<hr class="section-divider">', unsafe_allow_html=True)
     compile_clicked = st.button("▶  Compile & Analyze", use_container_width=True)
 
 
@@ -155,69 +141,70 @@ if "compiled" not in st.session_state:
 # ======================================================================
 
 if compile_clicked and source_code.strip():
-    # Reset
-    st.session_state.compiled = True
-    st.session_state.ast = None
-    st.session_state.parse_error = None
-    st.session_state.dot_source = None
-    st.session_state.annotated_dot = None
-    st.session_state.semantic_analyzer = None
-    st.session_state.semantic_ran = False
-    st.session_state.tac_instructions = []
-    st.session_state.tac_ran = False
-    st.session_state.sim_result = None
-    st.session_state.cfg_dot = None
-    st.session_state.opt_result = None
-    st.session_state.opt_ran = False
+    with st.spinner("Running compiler phases..."):
+        # Reset
+        st.session_state.compiled = True
+        st.session_state.ast = None
+        st.session_state.parse_error = None
+        st.session_state.dot_source = None
+        st.session_state.annotated_dot = None
+        st.session_state.semantic_analyzer = None
+        st.session_state.semantic_ran = False
+        st.session_state.tac_instructions = []
+        st.session_state.tac_ran = False
+        st.session_state.sim_result = None
+        st.session_state.cfg_dot = None
+        st.session_state.opt_result = None
+        st.session_state.opt_ran = False
 
-    # Phase 1: Lex
-    lexer = Lexer()
-    tokens = lexer.tokenize(source_code)
-    st.session_state.tokens = tokens
-    st.session_state.lexer_errors = lexer.get_errors(tokens)
+        # Phase 1: Lex
+        lexer = Lexer()
+        tokens = lexer.tokenize(source_code)
+        st.session_state.tokens = tokens
+        st.session_state.lexer_errors = lexer.get_errors(tokens)
 
-    # Phase 2: Parse
-    if not lexer.has_errors(tokens):
-        try:
-            parser = Parser(tokens)
-            ast = parser.parse()
-            st.session_state.ast = ast
-            st.session_state.dot_source = ast_to_dot(ast)
+        # Phase 2: Parse
+        if not lexer.has_errors(tokens):
+            try:
+                parser = Parser(tokens)
+                ast = parser.parse()
+                st.session_state.ast = ast
+                st.session_state.dot_source = ast_to_dot(ast)
 
-            # Phase 3: Semantic
-            analyzer = SemanticAnalyzer()
-            analyzer.analyze(ast)
-            st.session_state.semantic_analyzer = analyzer
-            st.session_state.semantic_ran = True
+                # Phase 3: Semantic
+                analyzer = SemanticAnalyzer()
+                analyzer.analyze(ast)
+                st.session_state.semantic_analyzer = analyzer
+                st.session_state.semantic_ran = True
 
-            # Annotated AST
-            annotator = ASTAnnotator(analyzer)
-            annotations = annotator.annotate(ast)
-            st.session_state.annotated_dot = annotator.to_dot(ast, annotations)
+                # Annotated AST
+                annotator = ASTAnnotator(analyzer)
+                annotations = annotator.annotate(ast)
+                st.session_state.annotated_dot = annotator.to_dot(ast, annotations)
 
-            # Phase 4: TAC
-            if not analyzer.has_errors():
-                gen = TACGenerator()
-                tac = gen.generate(ast)
-                st.session_state.tac_instructions = tac
-                st.session_state.tac_ran = True
+                # Phase 4: TAC
+                if not analyzer.has_errors():
+                    gen = TACGenerator()
+                    tac = gen.generate(ast)
+                    st.session_state.tac_instructions = tac
+                    st.session_state.tac_ran = True
 
-                # TAC Simulator
-                sim = TACSimulator(max_steps=5000)
-                st.session_state.sim_result = sim.execute(tac)
+                    # TAC Simulator
+                    sim = TACSimulator(max_steps=5000)
+                    st.session_state.sim_result = sim.execute(tac)
 
-                # CFG
-                cfg_builder = CFGBuilder()
-                blocks = cfg_builder.build(tac)
-                st.session_state.cfg_dot = cfg_builder.to_dot(blocks)
+                    # CFG
+                    cfg_builder = CFGBuilder()
+                    blocks = cfg_builder.build(tac)
+                    st.session_state.cfg_dot = cfg_builder.to_dot(blocks)
 
-                # Phase 5: Optimize
-                opt = Optimizer()
-                st.session_state.opt_result = opt.optimize(tac)
-                st.session_state.opt_ran = True
+                    # Phase 5: Optimize
+                    opt = Optimizer()
+                    st.session_state.opt_result = opt.optimize(tac)
+                    st.session_state.opt_ran = True
 
-        except ParseError as e:
-            st.session_state.parse_error = str(e)
+            except ParseError as e:
+                st.session_state.parse_error = str(e)
 
 
 # ======================================================================
@@ -226,18 +213,18 @@ if compile_clicked and source_code.strip():
 
 def _placeholder():
     st.markdown(
-        '<div class="glass-card" style="text-align:center; padding:40px;">'
-        '<span style="font-size:48px;">📝</span><br><br>'
-        '<span style="font-size:16px; color:#8b949e;">'
+        '<div class="placeholder-card">'
+        '<div class="placeholder-icon">📝</div>'
+        '<div class="placeholder-text">'
         'Enter source code in the sidebar and click '
         '<b style="color:#3fb950;">Compile & Analyze</b> to begin.'
-        '</span></div>',
+        '</div></div>',
         unsafe_allow_html=True,
     )
 
 def _blocked(reason: str):
     st.markdown(
-        f'<div class="error-panel"><b>⚠ Blocked</b><br><br>{reason}</div>',
+        f'<div class="status-panel error"><b>⚠ Blocked</b><br><br>{reason}</div>',
         unsafe_allow_html=True,
     )
 
@@ -286,21 +273,18 @@ with tabs[0]:
         col_code, col_table = st.columns([1, 1.2])
         with col_code:
             st.markdown(
-                '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-                'margin-bottom:8px;">🎨 Highlighted Source</p>',
+                '<p class="section-title">🎨 Highlighted Source</p>',
                 unsafe_allow_html=True)
             highlighted_source(source_code, tokens)
         with col_table:
             st.markdown(
-                '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-                'margin-bottom:8px;">📊 Token Table</p>',
+                '<p class="section-title">📊 Token Table</p>',
                 unsafe_allow_html=True)
             token_table(tokens)
 
         st.markdown("<br>", unsafe_allow_html=True)
         st.markdown(
-            '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-            'margin-bottom:8px;">📈 Token Distribution</p>',
+            '<p class="section-title">📈 Token Distribution</p>',
             unsafe_allow_html=True)
         token_distribution_chart(tokens)
 
@@ -322,7 +306,7 @@ with tabs[1]:
         _blocked("Lexer errors must be resolved first.")
     elif st.session_state.parse_error:
         st.markdown(
-            f'<div class="error-panel"><b>⚠ Syntax Error</b><br><br>'
+            f'<div class="status-panel error"><b>⚠ Syntax Error</b><br><br>'
             f'{st.session_state.parse_error}</div>',
             unsafe_allow_html=True)
     elif st.session_state.ast:
@@ -345,12 +329,11 @@ with tabs[1]:
 
         if show_annotated and st.session_state.annotated_dot:
             st.markdown(
-                '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-                'margin-bottom:8px;">🏷️ Annotated Abstract Syntax Tree</p>',
+                '<p class="section-title">🏷️ Annotated Abstract Syntax Tree</p>',
                 unsafe_allow_html=True)
             st.markdown(
                 '<div class="tooltip-text" style="margin-bottom:12px;">'
-                '💡 Each node now shows its <b>inferred type</b> and <b>scope level</b>. '
+                '💡 Each node shows its <b>inferred type</b> and <b>scope level</b>. '
                 'Orange warnings indicate type casts.</div>',
                 unsafe_allow_html=True)
             try:
@@ -359,8 +342,7 @@ with tabs[1]:
                 st.code(st.session_state.annotated_dot, language="dot")
         else:
             st.markdown(
-                '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-                'margin-bottom:8px;">🌳 Abstract Syntax Tree</p>',
+                '<p class="section-title">🌳 Abstract Syntax Tree</p>',
                 unsafe_allow_html=True)
             try:
                 st.graphviz_chart(st.session_state.dot_source, use_container_width=True)
@@ -401,7 +383,7 @@ with tabs[2]:
                 for e in errs
             ]
             st.markdown(
-                f'<div class="error-panel">'
+                f'<div class="status-panel error">'
                 f'<b>⚠ Semantic Errors ({len(errs)})</b><br><br>'
                 + "<br>".join(err_lines) + '</div>',
                 unsafe_allow_html=True)
@@ -411,9 +393,7 @@ with tabs[2]:
                 for w in warns
             ]
             st.markdown(
-                f'<div style="background:rgba(210,168,255,0.08); border:1px solid rgba(210,168,255,0.3); '
-                f'border-left:4px solid #d2a8ff; border-radius:8px; padding:12px 16px; '
-                f'margin:8px 0; font-size:13px; color:#d2a8ff;">'
+                f'<div class="status-panel warning">'
                 f'<b>⚠ Warnings ({len(warns)})</b><br><br>'
                 + "<br>".join(warn_lines) + '</div>',
                 unsafe_allow_html=True)
@@ -424,8 +404,7 @@ with tabs[2]:
 
         # Symbol Table
         st.markdown(
-            '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-            'margin-bottom:8px;">📋 Symbol Table</p>',
+            '<p class="section-title">📋 Symbol Table</p>',
             unsafe_allow_html=True)
 
         if sa.symbols:
@@ -441,7 +420,6 @@ with tabs[2]:
             styled = df.style.set_properties(**{
                 "font-family": "'JetBrains Mono', monospace",
                 "font-size": "13px",
-                "color": "#c9d1d9",
             })
             st.dataframe(styled, use_container_width=True, hide_index=True)
         else:
@@ -455,10 +433,9 @@ with tabs[2]:
                     icon = "📥" if ev.action == "PUSH" else "📤"
                     indent = "    " * ev.level
                     st.markdown(
-                        f'<p style="font-family: JetBrains Mono, monospace; '
-                        f'font-size:13px; color:#8b949e; margin:2px 0;">'
-                        f'{icon} {indent}<span style="color:#58a6ff;">{ev.action}</span> '
-                        f'scope <b style="color:#e6edf3;">{ev.name}</b> '
+                        f'<p class="scope-event">'
+                        f'{icon} {indent}<span class="scope-action">{ev.action}</span> '
+                        f'scope <b>{ev.name}</b> '
                         f'(level {ev.level})'
                         + (f' — line {ev.line}' if ev.line else '')
                         + '</p>',
@@ -497,26 +474,25 @@ with tabs[3]:
 
         # ── TAC Code Display ─────────────────────────────────────────
         st.markdown(
-            '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-            'margin-bottom:8px;">📄 Three Address Code</p>',
+            '<p class="section-title">📄 Three Address Code</p>',
             unsafe_allow_html=True)
 
         tac_lines = []
         for instr in instrs:
             line_str = str(instr)
             if instr.op == "LABEL":
-                tac_lines.append(f'<span style="color:#f778ba; font-weight:600;">{html_mod.escape(line_str)}</span>')
+                tac_lines.append(f'<span class="tac-label">{html_mod.escape(line_str)}</span>')
             elif instr.op in ("GOTO", "IF_FALSE"):
-                tac_lines.append(f'<span style="color:#d2a8ff;">{html_mod.escape(line_str)}</span>')
+                tac_lines.append(f'<span class="tac-branch">{html_mod.escape(line_str)}</span>')
             elif instr.op == "PRINT":
-                tac_lines.append(f'<span style="color:#79c0ff;">{html_mod.escape(line_str)}</span>')
+                tac_lines.append(f'<span class="tac-io">{html_mod.escape(line_str)}</span>')
             elif instr.op == "ASSIGN":
-                tac_lines.append(f'<span style="color:#3fb950;">{html_mod.escape(line_str)}</span>')
+                tac_lines.append(f'<span class="tac-assign">{html_mod.escape(line_str)}</span>')
             else:
-                tac_lines.append(f'<span style="color:#ffa657;">{html_mod.escape(line_str)}</span>')
+                tac_lines.append(f'<span class="tac-other">{html_mod.escape(line_str)}</span>')
 
         st.markdown(
-            f'<div class="source-code-display" style="line-height:1.8;">'
+            f'<div class="source-code-display">'
             + "<br>".join(tac_lines) + '</div>',
             unsafe_allow_html=True)
 
@@ -536,8 +512,7 @@ with tabs[3]:
 
         # ── TAC Execution Simulator ──────────────────────────────────
         st.markdown(
-            '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-            'margin-bottom:8px;">🎮 Execution Simulator</p>',
+            '<p class="section-title">🎮 Execution Simulator</p>',
             unsafe_allow_html=True)
 
         sim_result = st.session_state.sim_result
@@ -551,7 +526,7 @@ with tabs[3]:
                 )
             else:
                 st.markdown(
-                    f'<div class="error-panel"><b>⚠ Execution Error</b><br><br>'
+                    f'<div class="status-panel error"><b>⚠ Execution Error</b><br><br>'
                     f'{sim_result.error}</div>',
                     unsafe_allow_html=True)
 
@@ -574,19 +549,13 @@ with tabs[3]:
 
                 # Current instruction + description
                 st.markdown(
-                    f'<div class="glass-card" style="padding:14px 18px;">'
-                    f'<div style="display:flex; justify-content:space-between; align-items:center;">'
-                    f'<span style="font-family: JetBrains Mono, monospace; font-size:13px; color:#ffa657;">'
-                    f'Step {snap.step}/{total_steps} '
-                    f'</span>'
-                    f'<span style="font-family: JetBrains Mono, monospace; font-size:12px; color:#58a6ff;">'
-                    f'{html_mod.escape(str(snap.instruction))}'
-                    f'</span>'
+                    f'<div class="sim-card">'
+                    f'<div class="sim-header">'
+                    f'<span class="sim-step">Step {snap.step}/{total_steps}</span>'
+                    f'<span class="sim-instr">{html_mod.escape(str(snap.instruction))}</span>'
                     f'</div>'
-                    f'<p style="font-size:12px; color:#8b949e; margin-top:6px;">'
-                    f'💡 {html_mod.escape(snap.description)}</p>'
-                    + (f'<p style="font-size:13px; color:#79c0ff; margin-top:4px;">'
-                       f'📤 Output: <b>{html_mod.escape(snap.output)}</b></p>'
+                    f'<p class="sim-desc">💡 {html_mod.escape(snap.description)}</p>'
+                    + (f'<p class="sim-output">📤 Output: <b>{html_mod.escape(snap.output)}</b></p>'
                        if snap.output else '')
                     + '</div>',
                     unsafe_allow_html=True)
@@ -594,8 +563,7 @@ with tabs[3]:
                 # Variable state table
                 if snap.variables:
                     st.markdown(
-                        '<p style="font-size:13px; font-weight:600; color:#e6edf3; '
-                        'margin-top:12px; margin-bottom:6px;">📦 Variable State</p>',
+                        '<p class="sub-section">📦 Variable State</p>',
                         unsafe_allow_html=True)
 
                     var_rows = []
@@ -616,8 +584,8 @@ with tabs[3]:
 
                     def _highlight_changed(row):
                         if row["Changed"] == "🔸":
-                            return ["color: #ffa657; font-weight: 600;"] * len(row)
-                        return ["color: #c9d1d9;"] * len(row)
+                            return ["color: var(--color-warn); font-weight: 600;"] * len(row)
+                        return ["color: var(--color-text);"] * len(row)
 
                     st.dataframe(
                         vdf.style.apply(_highlight_changed, axis=1).set_properties(**{
@@ -631,17 +599,16 @@ with tabs[3]:
 
         # ── Control Flow Graph ───────────────────────────────────────
         st.markdown(
-            '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-            'margin-bottom:8px;">🔀 Control Flow Graph (CFG)</p>',
+            '<p class="section-title">🔀 Control Flow Graph (CFG)</p>',
             unsafe_allow_html=True)
 
         st.markdown(
             '<div class="tooltip-text" style="margin-bottom:12px;">'
             '💡 Basic blocks partition the TAC into maximal straight-line sequences. '
-            '<b style="color:#3fb950;">Green</b> = sequential, '
-            '<b style="color:#d2a8ff;">Purple</b> = branch, '
-            '<b style="color:#79c0ff;">Blue</b> = I/O. '
-            '<b style="color:#f85149;">Red</b> edges indicate back-edges (loops).</div>',
+            '<b class="text-success">Green</b> = sequential, '
+            '<b class="text-purple">Purple</b> = branch, '
+            '<b class="text-blue">Blue</b> = I/O. '
+            '<b class="text-error">Red</b> edges indicate back-edges (loops).</div>',
             unsafe_allow_html=True)
 
         if st.session_state.cfg_dot:
@@ -691,16 +658,14 @@ with tabs[4]:
 
         # Side-by-side comparison
         st.markdown(
-            '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-            'margin-bottom:8px;">🔄 Before vs After Comparison</p>',
+            '<p class="section-title">🔄 Before vs After Comparison</p>',
             unsafe_allow_html=True)
 
         col_before, col_after = st.columns(2)
 
         with col_before:
             st.markdown(
-                '<p style="font-size:13px; font-weight:600; color:#f85149; '
-                'margin-bottom:6px;">❌ Before Optimization</p>',
+                '<div class="cmp-label before">Before Optimization</div>',
                 unsafe_allow_html=True)
             before_strs = [str(o) for o in opt.optimized]
             before_lines = []
@@ -708,19 +673,17 @@ with tabs[4]:
                 line_str = html_mod.escape(str(instr))
                 if str(instr) not in before_strs:
                     before_lines.append(
-                        f'<span style="color:#f85149; text-decoration:line-through;">{line_str}</span>')
+                        f'<span class="line-deleted">{line_str}</span>')
                 else:
-                    before_lines.append(f'<span style="color:#8b949e;">{line_str}</span>')
+                    before_lines.append(f'<span class="line-neutral">{line_str}</span>')
             st.markdown(
-                f'<div class="source-code-display" style="line-height:1.8; '
-                f'border-color: rgba(248,81,73,0.3);">'
+                f'<div class="source-code-display cmp-before">'
                 + "<br>".join(before_lines) + '</div>',
                 unsafe_allow_html=True)
 
         with col_after:
             st.markdown(
-                '<p style="font-size:13px; font-weight:600; color:#3fb950; '
-                'margin-bottom:6px;">✅ After Optimization</p>',
+                '<div class="cmp-label after">After Optimization</div>',
                 unsafe_allow_html=True)
             orig_strs = [str(o) for o in opt.original]
             after_lines = []
@@ -728,12 +691,11 @@ with tabs[4]:
                 line_str = html_mod.escape(str(instr))
                 if str(instr) not in orig_strs:
                     after_lines.append(
-                        f'<span style="color:#3fb950; font-weight:600;">{line_str}</span>')
+                        f'<span class="line-added">{line_str}</span>')
                 else:
-                    after_lines.append(f'<span style="color:#8b949e;">{line_str}</span>')
+                    after_lines.append(f'<span class="line-neutral">{line_str}</span>')
             st.markdown(
-                f'<div class="source-code-display" style="line-height:1.8; '
-                f'border-color: rgba(63,185,80,0.3);">'
+                f'<div class="source-code-display cmp-after">'
                 + "<br>".join(after_lines) + '</div>',
                 unsafe_allow_html=True)
 
@@ -741,32 +703,27 @@ with tabs[4]:
 
         if opt.changes:
             st.markdown(
-                '<p style="font-size:14px; font-weight:600; color:#e6edf3; '
-                'margin-bottom:8px;">📝 Optimization Log</p>',
+                '<p class="section-title">📝 Optimization Log</p>',
                 unsafe_allow_html=True)
             for change in opt.changes:
                 st.markdown(
-                    f'<p style="font-family: JetBrains Mono, monospace; '
-                    f'font-size:12px; color:#8b949e; margin:4px 0; '
-                    f'padding:6px 10px; background:#161b22; border-radius:6px; '
-                    f'border-left:3px solid #58a6ff;">'
-                    f'⚡ {html_mod.escape(change)}</p>',
+                    f'<div class="opt-log-entry">'
+                    f'⚡ {html_mod.escape(change)}</div>',
                     unsafe_allow_html=True)
 
         with st.expander("📊 Per-Pass Breakdown", expanded=False):
             for pr in opt.pass_results:
                 delta = pr.instructions_before - pr.instructions_after
                 st.markdown(
-                    f'<div style="padding:8px 12px; margin:4px 0; background:#161b22; '
-                    f'border-radius:8px; border:1px solid #30363d;">'
-                    f'<span style="color:#58a6ff; font-weight:600;">{pr.name}</span>'
-                    f'<span style="color:#8b949e; margin-left:12px;">'
+                    f'<div class="pass-card">'
+                    f'<span class="pass-name">{pr.name}</span>'
+                    f'<span class="pass-stats">'
                     f'{pr.instructions_before} → {pr.instructions_after} instructions '
                     f'({"−" + str(delta) if delta > 0 else "no change"})'
                     f'</span></div>',
                     unsafe_allow_html=True)
                 for c in pr.changes:
                     st.markdown(
-                        f'<p style="font-size:12px; color:#8b949e; margin:2px 0 2px 16px;">'
+                        f'<p class="pass-detail">'
                         f'• {html_mod.escape(c)}</p>',
                         unsafe_allow_html=True)

@@ -19,12 +19,12 @@ from ui.styles import TOKEN_CSS_CLASSES, TOKEN_COLORS
 
 
 # -----------------------------------------------------------------------
-#  Phase header card
+#  Phase header (clean bar style)
 # -----------------------------------------------------------------------
 
 def phase_header(icon: str, title: str, subtitle: str) -> None:
     """
-    Render a styled phase header with icon, title, and description.
+    Render a clean phase header with title and description.
 
     Parameters
     ----------
@@ -37,14 +37,9 @@ def phase_header(icon: str, title: str, subtitle: str) -> None:
     """
     st.markdown(
         f"""
-        <div class="glass-card">
-            <div class="phase-header">
-                <span class="phase-icon">{icon}</span>
-                <div>
-                    <p class="phase-title">{title}</p>
-                    <p class="phase-subtitle">{subtitle}</p>
-                </div>
-            </div>
+        <div class="phase-header-bar">
+            <p class="phase-title">{icon} {title}</p>
+            <p class="phase-subtitle">{subtitle}</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -75,6 +70,15 @@ def metric_row(metrics: list[tuple[str, str | int]]) -> None:
             """,
             unsafe_allow_html=True,
         )
+
+
+# -----------------------------------------------------------------------
+#  Section title helper
+# -----------------------------------------------------------------------
+
+def section_title(text: str) -> None:
+    """Render a consistent section title."""
+    st.markdown(f'<p class="section-title">{text}</p>', unsafe_allow_html=True)
 
 
 # -----------------------------------------------------------------------
@@ -164,7 +168,6 @@ def highlighted_source(source: str, tokens: List[Token]) -> None:
 
     html_content = "".join(parts)
 
-
     st.markdown(
         f'<div class="source-code-display">{html_content}</div>',
         unsafe_allow_html=True,
@@ -197,7 +200,7 @@ def error_panel(errors: List[Token]) -> None:
     body = "<br>".join(lines)
     st.markdown(
         f"""
-        <div class="error-panel">
+        <div class="status-panel error">
             <b>⚠ Lexical Errors ({len(errors)})</b><br><br>
             {body}
         </div>
@@ -209,7 +212,7 @@ def error_panel(errors: List[Token]) -> None:
 def success_panel(message: str) -> None:
     """Display a styled success message."""
     st.markdown(
-        f'<div class="success-panel">✓ {html.escape(message)}</div>',
+        f'<div class="status-panel success">✓ {html.escape(message)}</div>',
         unsafe_allow_html=True,
     )
 
