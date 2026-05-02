@@ -584,8 +584,8 @@ with tabs[3]:
 
                     def _highlight_changed(row):
                         if row["Changed"] == "🔸":
-                            return ["color: var(--color-warn); font-weight: 600;"] * len(row)
-                        return ["color: var(--color-text);"] * len(row)
+                            return ["color: #ffa657; font-weight: 600;"] * len(row)
+                        return ["color: #c9d1d9;"] * len(row)
 
                     st.dataframe(
                         vdf.style.apply(_highlight_changed, axis=1).set_properties(**{
